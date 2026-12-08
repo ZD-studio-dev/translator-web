@@ -88,10 +88,13 @@ function subscriptionPriceId(subscription: Stripe.Subscription): string | null {
   return typeof price === "string" ? price : price.id;
 }
 
+const QUARTERLY_UPGRADE_DIFFERENCE_SECONDS =
+  PRO_QUARTERLY_VOICE_SECONDS - PRO_MONTHLY_VOICE_SECONDS;
+
 function planFromSubscription(subscription: Stripe.Subscription): CheckoutPlan | null {
   return (
-    readPlanType(subscription.metadata?.planType) ??
-    matchProPlanByVariantId(subscriptionPriceId(subscription))
+    matchProPlanByVariantId(subscriptionPriceId(subscription)) ??
+    readPlanType(subscription.metadata?.planType)
   );
 }
 
@@ -345,6 +348,87 @@ async function handleCheckoutCompleted(
   });
 }
 
+function subscriptionProfilePatch(
+  plan: CheckoutPlan,
+  subscription: Stripe.Subscription,
+  expiresAt: string,
+): Record<string, unknown> {
+  return {
+    plan_tier: plan,
+    is_pro: true,
+    plan: "pro",
+    subscription_status: subscription.status || "active",
+    subscription_period: subscriptionPeriodFor(plan),
+    subscription_expires_at: expiresAt,
+  };
+}
+
+async function subscriptionExpiresAtFor(
+  userId: string,
+  subscription: Stripe.Subscription,
+  plan: CheckoutPlan,
+): Promise<string> {
+  const periodEnd = subscriptionPeriodEnd(subscription);
+  if (periodEnd) return periodEnd;
+  const profile = await fetchProfileBilling(userId);
+  return computeExtendedSubscriptionExpiry(
+    profile.subscriptionExpiresAt,
+    plan === "pro_quarterly" ? 3 : 1,
+  );
+}
+
+async function alignSubscriptionPlanMetadata(
+  subscription: Stripe.Subscription,
+  plan: CheckoutPlan,
+  userId: string,
+) {
+  if (
+    subscription.metadata?.planType === plan &&
+    subscription.metadata?.userId === userId
+  ) {
+    return;
+  }
+  try {
+    await getStripe().subscriptions.update(subscription.id, {
+      metadata: {
+        ...subscription.metadata,
+        userId,
+        planType: plan,
+      },
+    });
+  } catch (err) {
+    console.error(
+      "failed to align subscription plan metadata",
+      err instanceof Error ? err.message : "update failed",
+    );
+  }
+}
+
+async function quarterlyUpgradeAlreadyGranted(
+  userId: string,
+  subscriptionId: string,
+): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("credit_transactions")
+    .select("description")
+    .eq("user_id", userId)
+    .eq("type", "subscription_grant")
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error) throw error;
+  return (data ?? []).some((row) => {
+    const description = String(
+      (row as { description?: string }).description ?? "",
+    );
+    return (
+      description.includes("upgrade difference") &&
+      description.includes(`Subscription ${subscriptionId}`)
+    );
+  });
+}
+
 async function handleInvoicePaid(event: Stripe.Event, invoice: Stripe.Invoice) {
   const subscriptionId = invoiceSubscriptionId(invoice);
   if (!subscriptionId) {
@@ -366,14 +450,57 @@ async function handleInvoicePaid(event: Stripe.Event, invoice: Stripe.Invoice) {
   }
 
   const plan = planFromSubscription(subscription) ?? "pro_monthly";
-  const profile = await fetchProfileBilling(userId);
-  const periodEnd = subscriptionPeriodEnd(subscription);
-  const expiresAt =
-    periodEnd ??
-    computeExtendedSubscriptionExpiry(
-      profile.subscriptionExpiresAt,
-      plan === "pro_quarterly" ? 3 : 1,
-    );
+  const expiresAt = await subscriptionExpiresAtFor(userId, subscription, plan);
+  const reason = invoice.billing_reason;
+  await saveStripeCustomerId(userId, stripeCustomerId(subscription.customer));
+
+  if (reason === "subscription_update") {
+    await syncSubscription(userId, subscription);
+    if (plan !== "pro_quarterly") {
+      return NextResponse.json({
+        received: true,
+        updated: true,
+        kind: "subscription_update",
+        granted: false,
+      });
+    }
+    if (
+      (await eventAlreadyApplied(userId, event.id)) ||
+      (await quarterlyUpgradeAlreadyGranted(userId, subscription.id))
+    ) {
+      return NextResponse.json({
+        received: true,
+        duplicate: true,
+        kind: "quarterly_upgrade",
+      });
+    }
+    const result = await applyTimeGrant({
+      userId,
+      grantSeconds: QUARTERLY_UPGRADE_DIFFERENCE_SECONDS,
+      type: "subscription_grant",
+      eventId: event.id,
+      description: `Pro Quarterly upgrade difference - Stripe ${event.id} Invoice ${invoice.id} Subscription ${subscription.id}`,
+      profilePatch: subscriptionProfilePatch(plan, subscription, expiresAt),
+    });
+    await alignSubscriptionPlanMetadata(subscription, plan, userId);
+    return NextResponse.json({
+      received: true,
+      kind: "quarterly_upgrade",
+      plan_tier: plan,
+      grant_seconds: QUARTERLY_UPGRADE_DIFFERENCE_SECONDS,
+      subscription_expires_at: expiresAt,
+      ...result,
+    });
+  }
+
+  if (reason !== "subscription_create" && reason !== "subscription_cycle") {
+    await syncSubscription(userId, subscription);
+    return NextResponse.json({
+      received: true,
+      skipped: true,
+      reason: reason ?? "invoice is not a full subscription period",
+    });
+  }
 
   if ((invoice.amount_paid ?? 0) <= 0) {
     await syncSubscription(userId, subscription);
@@ -391,21 +518,15 @@ async function handleInvoicePaid(event: Stripe.Event, invoice: Stripe.Invoice) {
     type: "subscription_grant",
     eventId: event.id,
     description: `${label} meeting time grant - Stripe ${event.id} Invoice ${invoice.id}`,
-    profilePatch: {
-      plan_tier: plan,
-      is_pro: true,
-      plan: "pro",
-      subscription_status: subscription.status || "active",
-      subscription_period: subscriptionPeriodFor(plan),
-      subscription_expires_at: expiresAt,
-    },
+    profilePatch: subscriptionProfilePatch(plan, subscription, expiresAt),
   });
-  await saveStripeCustomerId(userId, stripeCustomerId(subscription.customer));
+  await alignSubscriptionPlanMetadata(subscription, plan, userId);
 
   return NextResponse.json({
     received: true,
     kind: plan,
     plan_tier: plan,
+    billing_reason: reason,
     subscription_expires_at: expiresAt,
     ...result,
   });

@@ -116,7 +116,7 @@ export async function POST(request: Request) {
   const siteOrigin = resolveSiteOrigin(request);
   const dashboardUrl = `${siteOrigin}/dashboard`;
   const metadata = checkoutMetadata(checkoutPayload, userId);
-  const mode = "plan" in checkoutPayload ? "subscription" : "payment";
+  const mode = "pack_id" in checkoutPayload ? "payment" : "subscription";
 
   try {
     const session = await getStripe().checkout.sessions.create({

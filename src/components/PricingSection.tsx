@@ -3,8 +3,8 @@
 import { Check, Clock3, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { GetStartedButton } from "@/app/get-started-button";
-import { BillingPortalButton } from "@/components/billing-portal-button";
 import { CheckoutButton } from "@/components/checkout-button";
+import { UpgradeQuarterlyButton } from "@/components/upgrade-quarterly-button";
 import {
   formatPerMinuteUsd,
   formatUsd,
@@ -30,7 +30,7 @@ type PricingSectionProps = {
   planTier?: MembershipPlanTier;
 };
 
-type PlanAction = "checkout" | "current" | "portal" | "blocked";
+type PlanAction = "checkout" | "current" | "upgrade" | "blocked";
 
 function planAction(
   plan: CheckoutPlan,
@@ -41,7 +41,8 @@ function planAction(
   if (planTier === "pro_quarterly") {
     return plan === "pro_quarterly" ? "current" : "blocked";
   }
-  return plan === "pro_monthly" ? "current" : "portal";
+  if (plan === "pro_monthly") return "current";
+  return "upgrade";
 }
 
 export function PricingSection({
@@ -345,9 +346,9 @@ function MembershipPlanButton({
     );
   }
 
-  if (action === "portal") {
+  if (action === "upgrade") {
     return (
-      <BillingPortalButton
+      <UpgradeQuarterlyButton
         label={portalLabel}
         className={className}
         fallbackNotice={grantedNotice}
