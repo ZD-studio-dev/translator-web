@@ -49,7 +49,6 @@ export default async function DashboardPage() {
       subscriptionPeriod={membership.subscriptionPeriod}
       subscriptionExpiresAt={profile?.subscription_expires_at ?? null}
       planTier={membership.planTier}
-      customerPortalUrl={profile?.customer_portal_url ?? null}
       winDownloadUrl={winDownloadUrl}
       macDownloadUrl={macDownloadUrl}
       transactions={(transactions ?? []) as DashboardCreditTransaction[]}

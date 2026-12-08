@@ -1,21 +1,25 @@
 import {
+  checkoutMetadata,
   normalizePackId,
-  resolveCheckoutVariantId,
+  payloadFromPriceId,
+  resolveCheckoutPriceId,
   type CheckoutPayload,
 } from "@/config/pricing";
 import { isUserPro, type ProfileCreditsRow } from "@/utils/api/client-session";
 import { parseCreditsBalance } from "@/utils/credits";
 import { resolveSiteOrigin } from "@/utils/site-origin";
+import { getStripe } from "@/utils/stripe";
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
-
-const LEMON_CHECKOUTS_URL = "https://api.lemonsqueezy.com/v1/checkouts";
 
 function parseCheckoutBody(body: unknown): CheckoutPayload | null {
   if (!body || typeof body !== "object") {
     return { plan: "pro_monthly" };
   }
   const record = body as Record<string, unknown>;
+  if (typeof record.priceId === "string" && record.priceId.trim()) {
+    return payloadFromPriceId(record.priceId);
+  }
   const packId = normalizePackId(
     typeof record.pack_id === "string" ? record.pack_id : undefined,
   );
@@ -42,56 +46,66 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let checkoutPayload: CheckoutPayload = { plan: "pro_monthly" };
+  let checkoutPayload: CheckoutPayload | null = { plan: "pro_monthly" };
   try {
     const json = await request.json();
-    checkoutPayload = parseCheckoutBody(json) ?? checkoutPayload;
+    checkoutPayload = parseCheckoutBody(json);
   } catch {
     checkoutPayload = { plan: "pro_monthly" };
   }
 
+  if (!checkoutPayload) {
+    return NextResponse.json({ error: "Unknown priceId" }, { status: 400 });
+  }
+
+  const profileSelect =
+    "email, plan_tier, credits_balance, is_pro, plan, subscription_expires_at, subscription_status";
+  const withCustomer = await supabase
+    .from("profiles")
+    .select(`${profileSelect}, stripe_customer_id`)
+    .eq("id", user.id)
+    .maybeSingle();
+  const profileResult =
+    withCustomer.error && /stripe_customer_id/i.test(withCustomer.error.message)
+      ? await supabase
+          .from("profiles")
+          .select(profileSelect)
+          .eq("id", user.id)
+          .maybeSingle()
+      : withCustomer;
+  const profile = profileResult.data;
+
+  const row = profile
+    ? ({
+        ...profile,
+        credits_balance: parseCreditsBalance(profile.credits_balance),
+      } as ProfileCreditsRow & { stripe_customer_id?: string | null })
+    : null;
+
   if ("pack_id" in checkoutPayload) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select(
-        "email, plan_tier, credits_balance, is_pro, plan, subscription_expires_at, subscription_status",
-      )
-      .eq("id", user.id)
-      .maybeSingle();
-    const row = profile
-      ? ({
-          ...profile,
-          credits_balance: parseCreditsBalance(profile.credits_balance),
-        } as ProfileCreditsRow)
-      : null;
     if (!row || !isUserPro(row)) {
       return NextResponse.json({ error: "packs_pro_only" }, { status: 403 });
     }
   }
 
-  const storeId = process.env.LEMONSQUEEZY_STORE_ID;
-  const variantId = resolveCheckoutVariantId(checkoutPayload);
-
-  if (!storeId || !variantId) {
+  const priceId = resolveCheckoutPriceId(checkoutPayload);
+  if (!priceId) {
     return NextResponse.json(
-      {
-        error:
-          "Checkout is not configured for this product (missing store or variant ID)",
-      },
+      { error: "Checkout is not configured for this product (missing Stripe price ID)" },
       { status: 500 },
     );
   }
 
-  const apiKey = process.env.LEMONSQUEEZY_API_KEY;
-  if (!apiKey) {
+  if (!process.env.STRIPE_SECRET_KEY?.trim()) {
     return NextResponse.json(
-      { error: "Missing LEMONSQUEEZY_API_KEY" },
+      { error: "Missing STRIPE_SECRET_KEY" },
       { status: 500 },
     );
   }
 
   const userEmail = user.email;
-  if (!userEmail) {
+  const storedCustomerId = row?.stripe_customer_id?.trim() || null;
+  if (!storedCustomerId && !userEmail) {
     return NextResponse.json(
       { error: "Account email is required for checkout" },
       { status: 400 },
@@ -101,70 +115,41 @@ export async function POST(request: Request) {
   const userId = user.id;
   const siteOrigin = resolveSiteOrigin(request);
   const dashboardUrl = `${siteOrigin}/dashboard`;
+  const metadata = checkoutMetadata(checkoutPayload, userId);
+  const mode = "plan" in checkoutPayload ? "subscription" : "payment";
 
-  const response = await fetch(LEMON_CHECKOUTS_URL, {
-    method: "POST",
-    headers: {
-      Accept: "application/vnd.api+json",
-      "Content-Type": "application/vnd.api+json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      data: {
-        type: "checkouts",
-        attributes: {
-          product_options: {
-            redirect_url: `${dashboardUrl}?payment=success`,
-            receipt_button_text: "Return to Dashboard",
-            receipt_link_url: dashboardUrl,
-          },
-          checkout_data: {
-            email: userEmail,
-            custom: {
-              user_id: userId,
-              ...("pack_id" in checkoutPayload
-                ? { pack_id: checkoutPayload.pack_id }
-                : { plan: checkoutPayload.plan }),
-            },
-          },
-        },
-        relationships: {
-          store: {
-            data: {
-              type: "stores",
-              id: storeId,
-            },
-          },
-          variant: {
-            data: {
-              type: "variants",
-              id: variantId,
-            },
-          },
-        },
-      },
-    }),
-  });
+  try {
+    const session = await getStripe().checkout.sessions.create({
+      mode,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${dashboardUrl}?payment=success`,
+      cancel_url: `${dashboardUrl}?payment=cancelled`,
+      client_reference_id: userId,
+      metadata,
+      ...(storedCustomerId
+        ? { customer: storedCustomerId }
+        : { customer_email: userEmail ?? undefined }),
+      ...(mode === "subscription"
+        ? { subscription_data: { metadata } }
+        : {}),
+    });
 
-  if (!response.ok) {
-    console.error("Lemon Squeezy API response:", await response.text());
+    if (!session.url) {
+      return NextResponse.json(
+        { error: "Checkout URL missing from Stripe response" },
+        { status: 500 },
+      );
+    }
+
+    return NextResponse.json({ url: session.url });
+  } catch (err) {
+    console.error(
+      "Stripe checkout error:",
+      err instanceof Error ? err.message : "request failed",
+    );
     return NextResponse.json(
       { error: "Failed to create checkout session" },
       { status: 500 },
     );
   }
-
-  const res = (await response.json()) as {
-    data?: { attributes?: { url?: string } };
-  };
-  const url = res.data?.attributes?.url;
-
-  if (!url) {
-    return NextResponse.json(
-      { error: "Checkout URL missing from Lemon Squeezy response" },
-      { status: 500 },
-    );
-  }
-
-  return NextResponse.json({ url });
 }

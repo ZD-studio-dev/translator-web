@@ -47,7 +47,6 @@ export default async function Home() {
       userEmail={profile?.email ?? user.email ?? null}
       isPro={membership.isPro}
       planTier={membership.planTier}
-      customerPortalUrl={profile?.customer_portal_url ?? null}
       {...downloads}
     />
   );

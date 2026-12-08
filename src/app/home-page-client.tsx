@@ -17,7 +17,6 @@ type HomePageClientProps = {
   userEmail: string | null;
   isPro?: boolean;
   planTier?: MembershipPlanTier;
-  customerPortalUrl?: string | null;
   winDownloadUrl?: string | null;
   macDownloadUrl?: string | null;
 };
@@ -361,7 +360,6 @@ export function HomePageClient({
   userEmail,
   isPro = false,
   planTier = null,
-  customerPortalUrl = null,
   winDownloadUrl = WINDOWS_DOWNLOAD_URL,
   macDownloadUrl = MACOS_DOWNLOAD_URL,
 }: HomePageClientProps) {
@@ -501,7 +499,6 @@ export function HomePageClient({
           isPro={isPro}
           isLoggedIn={isLoggedIn}
           planTier={planTier}
-          customerPortalUrl={customerPortalUrl}
         />
 
       </main>

@@ -37,9 +37,9 @@ const env = { ...process.env, ...loadEnvFile(resolve(ROOT, ".env.local")) };
 
 const SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
-const WEBHOOK_SECRET = env.LEMONSQUEEZY_WEBHOOK_SECRET;
+const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET;
 const BASE_URL = env.CLIENT_API_BASE_URL || "http://localhost:3000";
-const WEBHOOK_URL = `${BASE_URL}/api/webhooks/lemonsqueezy`;
+const WEBHOOK_URL = `${BASE_URL}/api/webhooks/stripe`;
 
 const TEST_EMAIL =
   env.TEST_CLIENT_EMAIL || "client-api-test@zd-translate.local";
@@ -102,7 +102,7 @@ async function main() {
     throw new Error("Missing Supabase env in .env.local");
   }
   if (!WEBHOOK_SECRET) {
-    throw new Error("Missing LEMONSQUEEZY_WEBHOOK_SECRET in .env.local");
+    throw new Error("Missing STRIPE_WEBHOOK_SECRET in .env.local");
   }
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
@@ -112,28 +112,34 @@ async function main() {
   const userId = await resolveUserId(admin);
   const balanceBefore = await fetchCreditsBalance(admin, userId);
 
-  const orderId = `test-${Date.now()}`;
+  const eventId = `evt_test_${Date.now()}`;
+  const sessionId = `cs_test_${Date.now()}`;
   const payload = {
-    meta: {
-      event_name: "order_created",
-      custom_data: {
-        user_id: userId,
-        pack_id: "pack_1h",
-      },
-    },
+    id: eventId,
+    object: "event",
+    type: "checkout.session.completed",
     data: {
-      type: "orders",
-      id: orderId,
-      attributes: {
-        status: "paid",
+      object: {
+        id: sessionId,
+        object: "checkout.session",
+        mode: "payment",
+        payment_status: "paid",
+        client_reference_id: userId,
+        metadata: {
+          userId,
+          packType: "1h",
+          minutes: "60",
+        },
       },
     },
   };
 
   const rawBody = JSON.stringify(payload);
+  const timestamp = Math.floor(Date.now() / 1000);
   const signature = createHmac("sha256", WEBHOOK_SECRET)
-    .update(rawBody)
+    .update(`${timestamp}.${rawBody}`)
     .digest("hex");
+  const stripeSignature = `t=${timestamp},v1=${signature}`;
 
   console.log(`POST ${WEBHOOK_URL}`);
   console.log(`User: ${userId} (${TEST_EMAIL})`);
@@ -143,7 +149,7 @@ async function main() {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Signature": signature,
+      "stripe-signature": stripeSignature,
     },
     body: rawBody,
   });
@@ -168,15 +174,15 @@ async function main() {
   assert(latestTx?.type === "topup", `Expected type topup, got ${latestTx?.type}`);
   assert(latestTx?.amount === 3600, `Expected amount 3600, got ${latestTx?.amount}`);
   assert(
-    latestTx?.description?.includes(`Order #${orderId}`),
-    "Description should include order id for idempotency",
+    latestTx?.description?.includes(eventId),
+    "Description should include the Stripe event id for idempotency",
   );
 
   const resDup = await fetch(WEBHOOK_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Signature": signature,
+      "stripe-signature": stripeSignature,
     },
     body: rawBody,
   });

@@ -72,7 +72,6 @@ export default async function PricingPage() {
           isPro={membership?.isPro ?? false}
           isLoggedIn={Boolean(user)}
           planTier={membership?.planTier ?? null}
-          customerPortalUrl={profile?.customer_portal_url ?? null}
         />
       </main>
     </div>

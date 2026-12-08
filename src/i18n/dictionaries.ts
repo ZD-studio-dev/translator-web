@@ -73,7 +73,7 @@ export const dictionaries = {
       tabMembership: "Pro Membership",
       tabPacks: "Extra Time Packs",
       footnote:
-        "Secure checkout via Lemon Squeezy. Time packs are for Pro members only and never expire.",
+        "Secure checkout via Stripe. Time packs are for Pro members only and never expire.",
       packsProOnly:
         "Time packs are for Pro members only. Subscribe to Pro first.",
       embeddedTitle: "Buy extra time or upgrade",
@@ -335,7 +335,7 @@ export const dictionaries = {
       tabMembership: "Pro 会员",
       tabPacks: "额外加时包",
       footnote:
-        "通过 Lemon Squeezy 安全结账。加时包仅限 Pro 会员叠加使用，且永不过期。",
+        "通过 Stripe 安全结账。加时包仅限 Pro 会员叠加使用，且永不过期。",
       packsProOnly: "加时包仅限 Pro 会员购买，请先订阅 Pro 会员。",
       embeddedTitle: "购买加时包或升级会员",
       membership: {

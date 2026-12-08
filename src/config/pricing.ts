@@ -2,7 +2,7 @@ export type CheckoutPlan = "pro_monthly" | "pro_quarterly";
 
 export type CheckoutPackId = "pack_1h" | "pack_3h" | "pack_10h";
 
-/** Display/checkout list prices (USD) — keep in sync with Lemon Squeezy variants. */
+/** Display prices (USD). Stripe Prices are the amounts actually charged. */
 export const PRICING_USD = {
   proMonthly: 7.9,
   proQuarterly: 19.9,
@@ -100,51 +100,88 @@ function readEnvValue(...names: string[]): string | null {
   return null;
 }
 
-export function proMonthlyVariantId(): string | null {
-  return readEnvValue(
-    "LEMONSQUEEZY_PRO_MONTHLY_VARIANT_ID",
-    "LEMONSQUEEZY_VARIANT_PRO_MONTHLY",
-    "LEMONSQUEEZY_VARIANT_ID",
-  );
+export function stripePriceProMonthly(): string | null {
+  return readEnvValue("STRIPE_PRICE_PRO_MONTHLY");
 }
 
-export function proQuarterlyVariantId(): string | null {
-  return readEnvValue(
-    "LEMONSQUEEZY_PRO_QUARTERLY_VARIANT_ID",
-    "LEMONSQUEEZY_VARIANT_PRO_QUARTERLY",
-    "LEMONSQUEEZY_VARIANT_PRO_QUARTERLY_ID",
-  );
+export function stripePriceProQuarterly(): string | null {
+  return readEnvValue("STRIPE_PRICE_PRO_QUARTERLY");
 }
 
-/** Match a Lemon Squeezy variant to a Pro plan. Quarterly is checked first. */
+function stripePackPrice(packId: CheckoutPackId): string | null {
+  const names: Record<CheckoutPackId, string> = {
+    pack_1h: "STRIPE_PRICE_PACK_1H",
+    pack_3h: "STRIPE_PRICE_PACK_3H",
+    pack_10h: "STRIPE_PRICE_PACK_10H",
+  };
+  return readEnvValue(names[packId]);
+}
+
+/** Match a Stripe Price, or a legacy Lemon variant id, to a Pro plan. */
 export function matchProPlanByVariantId(variantId: unknown): CheckoutPlan | null {
   if (variantId == null) return null;
   const id = String(variantId).trim();
   if (!id) return null;
-  if (id === proQuarterlyVariantId()) return "pro_quarterly";
-  if (id === proMonthlyVariantId()) return "pro_monthly";
+  if (id === stripePriceProQuarterly()) return "pro_quarterly";
+  if (id === stripePriceProMonthly()) return "pro_monthly";
+  if (
+    id ===
+    readEnvValue(
+      "LEMONSQUEEZY_PRO_QUARTERLY_VARIANT_ID",
+      "LEMONSQUEEZY_VARIANT_PRO_QUARTERLY",
+      "LEMONSQUEEZY_VARIANT_PRO_QUARTERLY_ID",
+    )
+  ) {
+    return "pro_quarterly";
+  }
+  if (
+    id ===
+    readEnvValue(
+      "LEMONSQUEEZY_PRO_MONTHLY_VARIANT_ID",
+      "LEMONSQUEEZY_VARIANT_PRO_MONTHLY",
+      "LEMONSQUEEZY_VARIANT_ID",
+    )
+  ) {
+    return "pro_monthly";
+  }
   return null;
 }
 
-export function resolveCheckoutVariantId(payload: CheckoutPayload): string | null {
+export function payloadFromPriceId(priceId: string): CheckoutPayload | null {
+  const id = priceId.trim();
+  if (!id) return null;
+  if (id === stripePriceProMonthly()) return { plan: "pro_monthly" };
+  if (id === stripePriceProQuarterly()) return { plan: "pro_quarterly" };
+  if (id === stripePackPrice("pack_1h")) return { pack_id: "pack_1h" };
+  if (id === stripePackPrice("pack_3h")) return { pack_id: "pack_3h" };
+  if (id === stripePackPrice("pack_10h")) return { pack_id: "pack_10h" };
+  return null;
+}
+
+export function resolveCheckoutPriceId(payload: CheckoutPayload): string | null {
   if ("pack_id" in payload) {
-    const packVariants: Record<CheckoutPackId, string | undefined> = {
-      pack_1h:
-        process.env.LEMONSQUEEZY_VARIANT_PACK_1H ??
-        process.env.LEMONSQUEEZY_VARIANT_PACK_STARTER,
-      pack_3h:
-        process.env.LEMONSQUEEZY_VARIANT_PACK_3H ??
-        process.env.LEMONSQUEEZY_VARIANT_PACK_POPULAR,
-      pack_10h:
-        process.env.LEMONSQUEEZY_VARIANT_PACK_10H ??
-        process.env.LEMONSQUEEZY_VARIANT_PACK_PRO,
-    };
-    return packVariants[payload.pack_id] ?? null;
+    return stripePackPrice(payload.pack_id);
   }
-
   if (payload.plan === "pro_quarterly") {
-    return proQuarterlyVariantId();
+    return stripePriceProQuarterly();
   }
+  return stripePriceProMonthly();
+}
 
-  return proMonthlyVariantId();
+export function checkoutMetadata(
+  payload: CheckoutPayload,
+  userId: string,
+): Record<string, string> {
+  if ("pack_id" in payload) {
+    const packType = payload.pack_id.replace("pack_", "");
+    return {
+      userId,
+      packType,
+      minutes: String(PACK_MINUTES[payload.pack_id]),
+    };
+  }
+  return {
+    userId,
+    planType: payload.plan,
+  };
 }

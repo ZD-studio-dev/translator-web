@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { DashboardCreditTransaction } from "@/app/dashboard/page";
 import { SignOutButton } from "@/app/dashboard/sign-out-button";
 import { UpgradeProButton } from "@/app/dashboard/upgrade-pro-button";
+import { BillingPortalButton } from "@/components/billing-portal-button";
 import { PricingSection, type MembershipPlanTier } from "@/components/PricingSection";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLanguage } from "@/i18n/language-provider";
@@ -20,7 +21,6 @@ type DashboardClientProps = {
   subscriptionPeriod: "monthly" | "quarterly" | null;
   subscriptionExpiresAt: string | null;
   planTier: MembershipPlanTier;
-  customerPortalUrl: string | null;
   winDownloadUrl: string | null;
   macDownloadUrl: string | null;
   transactions: DashboardCreditTransaction[];
@@ -91,7 +91,6 @@ export function DashboardClient({
   subscriptionPeriod,
   subscriptionExpiresAt,
   planTier,
-  customerPortalUrl,
   winDownloadUrl,
   macDownloadUrl,
   transactions,
@@ -99,8 +98,6 @@ export function DashboardClient({
   const { t, locale } = useLanguage();
   const d = t.dashboard;
   const expiresLabel = formatExpiresAt(subscriptionExpiresAt, locale);
-  const [showGrantedNotice, setShowGrantedNotice] = useState(false);
-  const portalUrl = customerPortalUrl?.trim() || null;
 
   function typeLabel(type: string) {
     const map = d.transactionTypes as Record<string, string>;
@@ -192,30 +189,12 @@ export function DashboardClient({
               ) : null}
             </div>
             {isPro ? (
-              <div className="shrink-0">
-                {portalUrl ? (
-                  <a
-                    href={portalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50"
-                  >
-                    {d.manageSubscription}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowGrantedNotice(true)}
-                    className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50"
-                  >
-                    {d.manageSubscription}
-                  </button>
-                )}
-                {showGrantedNotice ? (
-                  <p className="mt-2 max-w-xs text-xs leading-5 text-slate-500" role="status">
-                    {d.grantedMembershipNotice}
-                  </p>
-                ) : null}
+              <div className="shrink-0 sm:max-w-xs">
+                <BillingPortalButton
+                  label={d.manageSubscription}
+                  fallbackNotice={d.grantedMembershipNotice}
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-50 disabled:opacity-60"
+                />
               </div>
             ) : null}
           </div>
@@ -338,7 +317,6 @@ export function DashboardClient({
           isPro={isPro}
           isLoggedIn
           planTier={planTier}
-          customerPortalUrl={customerPortalUrl}
         />
       </main>
       <footer className="border-t border-slate-200 bg-white px-6 py-8 text-sm text-slate-500">

@@ -3,6 +3,7 @@
 import { Check, Clock3, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { GetStartedButton } from "@/app/get-started-button";
+import { BillingPortalButton } from "@/components/billing-portal-button";
 import { CheckoutButton } from "@/components/checkout-button";
 import {
   formatPerMinuteUsd,
@@ -27,7 +28,6 @@ type PricingSectionProps = {
   isPro?: boolean;
   isLoggedIn?: boolean;
   planTier?: MembershipPlanTier;
-  customerPortalUrl?: string | null;
 };
 
 type PlanAction = "checkout" | "current" | "portal" | "blocked";
@@ -52,13 +52,11 @@ export function PricingSection({
   isPro = false,
   isLoggedIn = false,
   planTier = null,
-  customerPortalUrl = null,
 }: PricingSectionProps) {
   const { locale, t } = useLanguage();
   const p = t.pricing;
   const c = t.common;
   const [tab, setTab] = useState<"membership" | "packs">(defaultTab);
-  const portalUrl = customerPortalUrl?.trim() || null;
   const activePlan: MembershipPlanTier = isPro
     ? planTier === "pro_quarterly"
       ? "pro_quarterly"
@@ -218,7 +216,6 @@ export function PricingSection({
                 checkoutLabel={p.membership.proMonthly.cta}
                 currentLabel={p.currentPlan}
                 portalLabel={p.switchToQuarterly}
-                portalUrl={portalUrl}
                 grantedNotice={p.grantedMembershipNotice}
                 className="mt-5 flex h-10 w-full items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -261,7 +258,6 @@ export function PricingSection({
                 checkoutLabel={p.membership.proQuarterly.cta}
                 currentLabel={p.currentPlan}
                 portalLabel={p.switchToQuarterly}
-                portalUrl={portalUrl}
                 grantedNotice={p.grantedMembershipNotice}
                 className="mt-5 flex h-10 w-full items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 via-blue-600 to-violet-600 text-sm font-bold text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -328,7 +324,6 @@ function MembershipPlanButton({
   checkoutLabel,
   currentLabel,
   portalLabel,
-  portalUrl,
   grantedNotice,
   className,
 }: {
@@ -337,12 +332,9 @@ function MembershipPlanButton({
   checkoutLabel: string;
   currentLabel: string;
   portalLabel: string;
-  portalUrl: string | null;
   grantedNotice: string;
   className: string;
 }) {
-  const [showGrantedNotice, setShowGrantedNotice] = useState(false);
-
   if (action === "checkout") {
     return (
       <CheckoutButton
@@ -354,34 +346,12 @@ function MembershipPlanButton({
   }
 
   if (action === "portal") {
-    if (!portalUrl) {
-      return (
-        <div className="w-full">
-          <button
-            type="button"
-            className={className}
-            onClick={() => setShowGrantedNotice(true)}
-          >
-            {portalLabel}
-          </button>
-          {showGrantedNotice ? (
-            <p className="mt-2 text-xs leading-5 text-slate-500" role="status">
-              {grantedNotice}
-            </p>
-          ) : null}
-        </div>
-      );
-    }
-
     return (
-      <a
-        href={portalUrl}
-        target="_blank"
-        rel="noopener noreferrer"
+      <BillingPortalButton
+        label={portalLabel}
         className={className}
-      >
-        {portalLabel}
-      </a>
+        fallbackNotice={grantedNotice}
+      />
     );
   }
 

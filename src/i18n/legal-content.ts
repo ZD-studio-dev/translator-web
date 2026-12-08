@@ -41,7 +41,7 @@ export const legalContent: Record<
         {
           title: "3. Subscriptions, Extra Time, and Billing",
           paragraphs: [
-            "Pro membership is a recurring subscription billed through our authorized payment provider (Lemon Squeezy). Pro Monthly includes 21,600 seconds (360 minutes) of meeting translation time each month. Pro Quarterly includes 64,800 seconds (1,080 minutes) of meeting translation time each quarter. Real-time subtitles (S2T) and voice interpretation (S2S) share this balance and are billed per second. Prices, billing cycles, and taxes are shown at checkout. By subscribing, you authorize us and our payment partner to charge your payment method until you cancel.",
+            "Pro membership is a recurring subscription billed through our authorized payment provider (Stripe). Pro Monthly includes 21,600 seconds (360 minutes) of meeting translation time each month. Pro Quarterly includes 64,800 seconds (1,080 minutes) of meeting translation time each quarter. Real-time subtitles (S2T) and voice interpretation (S2S) share this balance and are billed per second. Prices, billing cycles, and taxes are shown at checkout. By subscribing, you authorize us and our payment partner to charge your payment method until you cancel.",
             "We also offer extra time packs for one-time purchase. Pack time is added to the same shared balance, is not tied to a subscription, and does not expire. Subtitles and voice are each billed at one second of balance per second of session time, as shown in your Dashboard.",
             "You may manage or cancel Pro renewal through the billing portal linked from your Dashboard. Cancellation stops future subscription charges; Pro membership and any remaining translation time typically continue until the end of the current paid period unless otherwise stated at checkout.",
           ],
@@ -107,7 +107,7 @@ export const legalContent: Record<
           paragraphs: [
             "Account data: email address, authentication identifiers, subscription status, and profile preferences when you register or sign in (including via Google OAuth).",
             "Usage and device data: app version, feature usage, performance logs, crash diagnostics, and approximate technical metadata needed to operate and secure the Service.",
-            "Payment data: subscriptions are processed by Lemon Squeezy; we receive billing status and customer identifiers but do not store full payment card numbers on our servers.",
+            "Payment data: subscriptions are processed by Stripe; we receive billing status and customer identifiers but do not store full payment card numbers on our servers.",
             "Translation content: text, audio, or screen regions you submit for translation are processed to deliver results. We minimize retention and do not use your private translation content to train public models unless you opt in where offered.",
           ],
         },
@@ -126,7 +126,7 @@ export const legalContent: Record<
         {
           title: "4. Sharing and Processors",
           paragraphs: [
-            "We share data with trusted processors such as Supabase (hosting and authentication), Lemon Squeezy (payments), cloud AI/infrastructure providers, and analytics tools under contractual safeguards. We do not sell your personal information.",
+            "We share data with trusted processors such as Supabase (hosting and authentication), Stripe (payments), cloud AI/infrastructure providers, and analytics tools under contractual safeguards. We do not sell your personal information.",
           ],
         },
         {
@@ -186,7 +186,7 @@ export const legalContent: Record<
         {
           title: "3. 订阅、额外加时包与计费",
           paragraphs: [
-            "Pro 会员为周期性订阅，通过授权支付服务商 Lemon Squeezy 扣费。Pro 月度会员每周期含 21,600 秒（360 分钟）会议翻译时长；Pro 季度会员每周期含 64,800 秒（1,080 分钟）会议翻译时长。实时字幕（S2T）与语音同传（S2S）共用该余额并按秒扣减。价格、计费周期与税费以结账页展示为准。订阅即表示您授权我们及支付伙伴在您取消前向您的支付方式扣款。",
+            "Pro 会员为周期性订阅，通过授权支付服务商 Stripe 扣费。Pro 月度会员每周期含 21,600 秒（360 分钟）会议翻译时长；Pro 季度会员每周期含 64,800 秒（1,080 分钟）会议翻译时长。实时字幕（S2T）与语音同传（S2S）共用该余额并按秒扣减。价格、计费周期与税费以结账页展示为准。订阅即表示您授权我们及支付伙伴在您取消前向您的支付方式扣款。",
             "我们还提供单次购买的额外加时包。加时包计入同一共享余额，不绑定订阅且永不过期。字幕与语音均按会话时长以每秒 1 秒扣减，用量可在控制台查看。",
             "您可通过控制台中的账单门户管理或取消 Pro 续费。取消后不再产生未来订阅扣款；Pro 权益及剩余翻译时长通常保留至当前已付费周期结束，除非结账页另有说明。",
           ],
@@ -252,7 +252,7 @@ export const legalContent: Record<
           paragraphs: [
             "账户信息：注册或登录（含 Google OAuth）时的电子邮箱、认证标识、订阅状态及资料偏好。",
             "使用与设备信息：应用版本、功能使用、性能日志、崩溃诊断及运营和安全所需的技术元数据。",
-            "支付信息：订阅由 Lemon Squeezy 处理；我们接收账单状态与客户标识，不在服务器存储完整银行卡号。",
+            "支付信息：订阅由 Stripe 处理；我们接收账单状态与客户标识，不在服务器存储完整银行卡号。",
             "翻译内容：您提交的文本、音频或屏幕区域用于生成翻译结果。我们最小化留存，除非您明确选择加入，否则不使用私人翻译内容训练公开模型。",
           ],
         },
@@ -271,7 +271,7 @@ export const legalContent: Record<
         {
           title: "4. 共享与处理方",
           paragraphs: [
-            "我们在合同保障下与 Supabase（托管与认证）、Lemon Squeezy（支付）、云 AI/基础设施及分析工具等可信处理方共享数据。我们不出售您的个人信息。",
+            "我们在合同保障下与 Supabase（托管与认证）、Stripe（支付）、云 AI/基础设施及分析工具等可信处理方共享数据。我们不出售您的个人信息。",
           ],
         },
         {
