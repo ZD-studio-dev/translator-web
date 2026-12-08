@@ -19,3 +19,11 @@ export function stripeCustomerId(
   if (!customer) return null;
   return typeof customer === "string" ? customer : customer.id;
 }
+
+/** Live vs test, from the secret key prefix. The key itself is not returned. */
+export function stripeKeyMode(): "live" | "test" | "unknown" {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (key.includes("_live_")) return "live";
+  if (key.includes("_test_")) return "test";
+  return "unknown";
+}

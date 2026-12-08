@@ -1,6 +1,10 @@
 import { stripePriceProMonthly, stripePriceProQuarterly } from "@/config/pricing";
 import { resolveSiteOrigin } from "@/utils/site-origin";
-import { getStripe } from "@/utils/stripe";
+import { getStripe, stripeKeyMode } from "@/utils/stripe";
+import {
+  resolveStripeCustomer,
+  writeStripeCustomerId,
+} from "@/utils/stripe-customer";
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
@@ -107,25 +111,51 @@ export async function POST(request: Request) {
 
   try {
     const stripe = getStripe();
-    if (!customerId && email) {
-      const customers = await stripe.customers.list({ email, limit: 1 });
-      customerId = customers.data[0]?.id ?? null;
-    }
-    if (!customerId) {
-      return NextResponse.json({ error: "no_active_subscription" }, { status: 404 });
+    const stripeMode = stripeKeyMode();
+    const resolved = await resolveStripeCustomer({
+      stripe,
+      userId: user.id,
+      storedCustomerId: customerId,
+      email,
+    });
+    if (resolved.customerIds.length === 0) {
+      return NextResponse.json(
+        {
+          error: "stripe_customer_not_in_mode",
+          message: resolved.staleCustomerId
+            ? `Saved Stripe customer ${resolved.staleCustomerId} does not exist in Stripe ${stripeMode} mode, and no customer with this email exists there. profiles.stripe_customer_id was cleared. Set it to the ${stripeMode} customer id from the Stripe Dashboard.`
+            : `No Stripe customer is linked to this account in Stripe ${stripeMode} mode.`,
+          stripeMode,
+          step: "customer_lookup",
+        },
+        { status: 409 },
+      );
     }
 
-    const listed = await stripe.subscriptions.list({
-      customer: customerId,
-      status: "all",
-      limit: 20,
-    });
-    const active = listed.data.filter((subscription) =>
-      ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status),
-    );
-    const monthly = active.find((subscription) =>
-      subscription.items.data.some((item) => priceIdOf(item.price) === monthlyPriceId),
-    );
+    const active: Stripe.Subscription[] = [];
+    let monthly: Stripe.Subscription | undefined;
+    customerId = resolved.customerIds[0];
+    for (const candidateId of resolved.customerIds) {
+      const listed = await stripe.subscriptions.list({
+        customer: candidateId,
+        status: "all",
+        limit: 20,
+      });
+      const activeForCustomer = listed.data.filter((subscription) =>
+        ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status),
+      );
+      active.push(...activeForCustomer);
+      monthly = activeForCustomer.find((subscription) =>
+        subscription.items.data.some((item) => priceIdOf(item.price) === monthlyPriceId),
+      );
+      if (monthly) {
+        customerId = candidateId;
+        if (candidateId !== resolved.customerId) {
+          await writeStripeCustomerId(user.id, candidateId);
+        }
+        break;
+      }
+    }
     if (!monthly) {
       if (active.length === 0) {
         return NextResponse.json(

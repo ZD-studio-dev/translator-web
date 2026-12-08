@@ -49,7 +49,11 @@ export function CheckoutButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { url?: string; error?: string };
+      const data = (await res.json()) as {
+        url?: string;
+        error?: string;
+        message?: string;
+      };
 
       if (res.status === 401) {
         setLoading(false);
@@ -70,7 +74,7 @@ export function CheckoutButton({
       }
 
       setLoading(false);
-      setError(data.error ?? t.dashboard.checkoutFailed);
+      setError(data.message ?? data.error ?? t.dashboard.checkoutFailed);
     } catch (err) {
       console.error("Checkout error:", err);
       setLoading(false);

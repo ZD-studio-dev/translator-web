@@ -1,5 +1,6 @@
 import {
   checkoutMetadata,
+  checkoutPriceEnvName,
   normalizePackId,
   payloadFromPriceId,
   resolveCheckoutPriceId,
@@ -8,9 +9,15 @@ import {
 import { isUserPro, type ProfileCreditsRow } from "@/utils/api/client-session";
 import { parseCreditsBalance } from "@/utils/credits";
 import { resolveSiteOrigin } from "@/utils/site-origin";
-import { getStripe } from "@/utils/stripe";
+import { getStripe, stripeKeyMode } from "@/utils/stripe";
+import {
+  isStripeResourceMissing,
+  resolveStripeCustomer,
+  stripeRequestMessage,
+} from "@/utils/stripe-customer";
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
+import Stripe from "stripe";
 
 function parseCheckoutBody(body: unknown): CheckoutPayload | null {
   if (!body || typeof body !== "object") {
@@ -88,11 +95,17 @@ export async function POST(request: Request) {
     }
   }
 
+  const priceEnv = checkoutPriceEnvName(checkoutPayload);
   const priceId = resolveCheckoutPriceId(checkoutPayload);
   if (!priceId) {
     return NextResponse.json(
-      { error: "Checkout is not configured for this product (missing Stripe price ID)" },
-      { status: 500 },
+      {
+        error: `${priceEnv} is not set`,
+        code: "missing_stripe_price",
+        env: priceEnv,
+        stripeMode: stripeKeyMode(),
+      },
+      { status: 400 },
     );
   }
 
@@ -103,31 +116,39 @@ export async function POST(request: Request) {
     );
   }
 
-  const userEmail = user.email;
+  const userEmail = user.email?.trim() || null;
   const storedCustomerId = row?.stripe_customer_id?.trim() || null;
-  if (!storedCustomerId && !userEmail) {
-    return NextResponse.json(
-      { error: "Account email is required for checkout" },
-      { status: 400 },
-    );
-  }
-
   const userId = user.id;
   const siteOrigin = resolveSiteOrigin(request);
   const dashboardUrl = `${siteOrigin}/dashboard`;
   const metadata = checkoutMetadata(checkoutPayload, userId);
   const mode = "pack_id" in checkoutPayload ? "payment" : "subscription";
+  const stripeMode = stripeKeyMode();
 
   try {
-    const session = await getStripe().checkout.sessions.create({
+    const stripe = getStripe();
+    const resolved = await resolveStripeCustomer({
+      stripe,
+      userId,
+      storedCustomerId,
+      email: userEmail,
+    });
+    if (!resolved.customerId && !userEmail) {
+      return NextResponse.json(
+        { error: "Account email is required for checkout" },
+        { status: 400 },
+      );
+    }
+
+    const session = await stripe.checkout.sessions.create({
       mode,
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${dashboardUrl}?payment=success`,
       cancel_url: `${dashboardUrl}?payment=cancelled`,
       client_reference_id: userId,
       metadata,
-      ...(storedCustomerId
-        ? { customer: storedCustomerId }
+      ...(resolved.customerId
+        ? { customer: resolved.customerId }
         : { customer_email: userEmail ?? undefined }),
       ...(mode === "subscription"
         ? { subscription_data: { metadata } }
@@ -137,18 +158,43 @@ export async function POST(request: Request) {
     if (!session.url) {
       return NextResponse.json(
         { error: "Checkout URL missing from Stripe response" },
-        { status: 500 },
+        { status: 502 },
       );
     }
 
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    console.error(
-      "Stripe checkout error:",
-      err instanceof Error ? err.message : "request failed",
-    );
+    const message = stripeRequestMessage(err);
+    console.error("Stripe checkout error:", message);
+    if (
+      err instanceof Stripe.errors.StripeInvalidRequestError &&
+      /No such price/i.test(message)
+    ) {
+      return NextResponse.json(
+        {
+          error: `${priceEnv} (${priceId}) is not a price in Stripe ${stripeMode} mode`,
+          code: "invalid_stripe_price",
+          env: priceEnv,
+          priceId,
+          stripeMode,
+        },
+        { status: 400 },
+      );
+    }
+    if (isStripeResourceMissing(err)) {
+      return NextResponse.json(
+        {
+          error: message,
+          code: "stripe_invalid_request",
+          env: priceEnv,
+          priceId,
+          stripeMode,
+        },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(
-      { error: "Failed to create checkout session" },
+      { error: "Failed to create checkout session", stripeMode },
       { status: 500 },
     );
   }

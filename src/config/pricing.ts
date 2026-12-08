@@ -108,13 +108,21 @@ export function stripePriceProQuarterly(): string | null {
   return readEnvValue("STRIPE_PRICE_PRO_QUARTERLY");
 }
 
+const PACK_PRICE_ENV: Record<CheckoutPackId, string> = {
+  pack_1h: "STRIPE_PRICE_PACK_1H",
+  pack_3h: "STRIPE_PRICE_PACK_3H",
+  pack_10h: "STRIPE_PRICE_PACK_10H",
+};
+
 function stripePackPrice(packId: CheckoutPackId): string | null {
-  const names: Record<CheckoutPackId, string> = {
-    pack_1h: "STRIPE_PRICE_PACK_1H",
-    pack_3h: "STRIPE_PRICE_PACK_3H",
-    pack_10h: "STRIPE_PRICE_PACK_10H",
-  };
-  return readEnvValue(names[packId]);
+  return readEnvValue(PACK_PRICE_ENV[packId]);
+}
+
+/** Env var that supplies the Stripe Price for this checkout payload. */
+export function checkoutPriceEnvName(payload: CheckoutPayload): string {
+  if ("pack_id" in payload) return PACK_PRICE_ENV[payload.pack_id];
+  if (payload.plan === "pro_quarterly") return "STRIPE_PRICE_PRO_QUARTERLY";
+  return "STRIPE_PRICE_PRO_MONTHLY";
 }
 
 /** Match a Stripe Price, or a legacy Lemon variant id, to a Pro plan. */

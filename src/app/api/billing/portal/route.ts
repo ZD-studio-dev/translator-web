@@ -1,7 +1,12 @@
 import { resolveSiteOrigin } from "@/utils/site-origin";
-import { getStripe } from "@/utils/stripe";
+import { getStripe, stripeKeyMode } from "@/utils/stripe";
+import {
+  resolveStripeCustomer,
+  stripeRequestMessage,
+} from "@/utils/stripe-customer";
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
+import Stripe from "stripe";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -38,24 +43,40 @@ export async function POST(request: Request) {
 
   try {
     const stripe = getStripe();
-    if (!customerId && email) {
-      const customers = await stripe.customers.list({ email, limit: 1 });
-      customerId = customers.data[0]?.id ?? null;
-    }
-    if (!customerId) {
-      return NextResponse.json({ error: "no_stripe_customer" }, { status: 404 });
+    const stripeMode = stripeKeyMode();
+    const resolved = await resolveStripeCustomer({
+      stripe,
+      userId: user.id,
+      storedCustomerId: customerId,
+      email,
+    });
+    if (!resolved.customerId) {
+      return NextResponse.json(
+        {
+          error: "no_stripe_customer",
+          message: resolved.staleCustomerId
+            ? `Saved Stripe customer ${resolved.staleCustomerId} does not exist in Stripe ${stripeMode} mode. profiles.stripe_customer_id was cleared.`
+            : "No Stripe customer is linked to this account.",
+          stripeMode,
+        },
+        { status: 404 },
+      );
     }
 
     const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
+      customer: resolved.customerId,
       return_url: `${resolveSiteOrigin(request)}/dashboard`,
     });
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    console.error(
-      "Stripe billing portal error:",
-      err instanceof Error ? err.message : "request failed",
-    );
+    const message = stripeRequestMessage(err);
+    console.error("Stripe billing portal error:", message);
+    if (err instanceof Stripe.errors.StripeInvalidRequestError) {
+      return NextResponse.json(
+        { error: message, stripeMode: stripeKeyMode() },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(
       { error: "Failed to open billing portal" },
       { status: 500 },
